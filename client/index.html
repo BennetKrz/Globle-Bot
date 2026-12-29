@@ -16,7 +16,7 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="board"></canvas>
+      <canvas id="board" class="board"></canvas>
       <div id="vignette"></div>
 
       <div id="hud">
@@ -35,6 +35,10 @@
           </button>
           <button id="dev-reset" class="pill button dev" type="button" hidden>↺ Reset</button>
           <button id="mode-toggle" class="pill button" type="button"></button>
+          <button id="globe-toggle" class="pill button switch" type="button" aria-pressed="false">
+            <span id="globe-toggle-label"></span>
+            <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+          </button>
           <button id="view-toggle" class="pill button" type="button"></button>
           <button id="lang-toggle" class="pill button" type="button"></button>
 

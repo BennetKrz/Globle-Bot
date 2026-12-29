@@ -195,13 +195,17 @@ async function toggleLanguage() {
   ]);
 
   const previousView = board.getView();
+  const wasGlobe = board.isGlobe();
   board.dispose();
   const created = createBoard(canvas, app, geometry.countries);
   board = created.board;
   wireBoard();
-  board.setView(previousView);
+  board.setView(previousView, { instant: true });
   setCatalogue(catalogue.countries);
-  ui.setView(board.getView());
+  if (!created.degraded) {
+    ui.setView(board.getView());
+    ui.setGlobe(board.setGlobe(wasGlobe));
+  }
   apply(fresh);
 }
 
@@ -231,6 +235,28 @@ function wireBoard() {
 function toggleView() {
   board.setView(board.getView() === "flat" ? "tilted" : "flat");
   ui.setView(board.getView());
+  rememberDisplay();
+}
+
+/**
+ * Keep the choice of map for this player's next visit. The picture has already
+ * changed by the time this runs, so a failure costs only the memory of it and is
+ * not worth interrupting anyone over.
+ */
+function rememberDisplay() {
+  api
+    .setDisplay({ globe: board.isGlobe(), view: board.getView() })
+    .catch((error) => console.error("Could not save the map choice:", error));
+}
+
+/** Turn the map into a globe and back. The game on it carries over untouched. */
+function toggleGlobe() {
+  const wanted = !board.isGlobe();
+  const on = board.setGlobe(wanted);
+  ui.setGlobe(on);
+  // A globe that would not start was still asked for, so it is not unlearned.
+  if (wanted && !on) return ui.message(t("globeFailed"));
+  rememberDisplay();
 }
 
 async function start() {
@@ -240,6 +266,7 @@ async function start() {
     onGuess: guess,
     onGiveUp: giveUp,
     onToggleView: toggleView,
+    onToggleGlobe: toggleGlobe,
     onToggleLanguage: toggleLanguage,
     onToggleMode: toggleMode,
     onToggleHard: toggleHard,
@@ -270,7 +297,10 @@ async function start() {
     ui.hideViewToggle();
     ui.message(t("noWebgl"), 5000);
   } else {
+    // The world the way this player last had it.
+    board.setView(session.display.view, { instant: true });
     ui.setView(board.getView());
+    ui.setGlobe(board.setGlobe(session.display.globe));
   }
 
   apply(initial);

@@ -148,6 +148,7 @@ function createApp({ client, applicationId, clientSecret, botToken }) {
       accessToken,
       user: { id: user.id, displayName },
       language: languageFor(user.id, user.locale),
+      display: store.getDisplay(user.id),
       languages: globle.LANGUAGES,
       canAnnounce: channelId !== null,
       canReset: DEV_RESET,
@@ -182,6 +183,7 @@ function createApp({ client, applicationId, clientSecret, botToken }) {
         accessToken: null,
         user: { id: userId, displayName: `Dev ${userId.slice(4)}` },
         language: languageFor(userId, process.env.DEV_LOCALE || "en"),
+        display: store.getDisplay(userId),
         languages: globle.LANGUAGES,
         canAnnounce: false,
         canReset: DEV_RESET,
@@ -438,6 +440,16 @@ function createApp({ client, applicationId, clientSecret, botToken }) {
     } catch (e) {
       next(e);
     }
+  });
+
+  /** Remember how this player likes the world drawn, for the next time they open it. */
+  api.post("/display", authenticate, (req, res) => {
+    const { globe, view } = req.body || {};
+    if (typeof globe !== "boolean" || !store.VIEWS.includes(view)) {
+      return res.status(400).json({ error: "unsupported_display", views: store.VIEWS });
+    }
+    store.setDisplay(req.session.userId, { globe, view });
+    return res.json(store.getDisplay(req.session.userId));
   });
 
   /**

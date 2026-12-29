@@ -14,7 +14,7 @@
  *      acquire the ability to DM without editing this file.
  *
  * Announcements are also spoiler-free by construction: they carry the finisher's
- * emoji grid, guess count and mode, never the country, so they are safe to post
+ * emoji grid and guess count, never the country, so they are safe to post
  * in a channel where others have not played yet.
  *
  * Announcements are text only. No image is attached, so the message reads the
@@ -91,7 +91,7 @@ async function sendToChannel(client, channelId, payload) {
  * @param {import("discord.js").Client} client
  * @param {object} opts
  * @param {string} opts.channelId  guild channel to post in
- * @param {object} opts.player     the finisher (userId, win, guessCount, guesses, hard)
+ * @param {object} opts.player     the finisher (userId, win, guessCount, guesses)
  * @param {string} opts.lang
  */
 async function announceFinish(client, { channelId, player, lang }) {
@@ -103,8 +103,6 @@ async function announceFinish(client, { channelId, player, lang }) {
       ? t(lang, "announceWin", nameOf(player), turns)
       : t(lang, "announceGaveUp", nameOf(player), turns),
   ];
-  // The mode is what the run is worth, so a hard run says so.
-  if (player.hard) lines.push(t(lang, "announceHard"));
   // No time here, although one was recorded. This message is about one player
   // and lands while the day is still being played, so there is no order for a
   // duration to explain yet -- only a number that would invite everyone still
@@ -170,16 +168,11 @@ function dayLabel(date, lang) {
  * player's first guess under everyone else's. `width` then pads the short grids
  * out so the names line up too; see emoji.js for why that padding is an emoji.
  *
- * The hard-mode marker rides with the name rather than the grid on purpose. It
- * is an emoji, and an emoji inside the aligned column would widen that row's
- * grid by one and undo the alignment it is sitting in.
- *
  * Names are escaped: a display name is whatever its owner typed, and an
  * unescaped `**` in one would take the rest of the message with it.
  */
 function summaryRow(player, place, lang, { grids, width, tied }) {
-  const hard = player.hard ? " 🕶" : "";
-  const who = `${escapeMarkdown(player.displayName)}${hard}`;
+  const who = escapeMarkdown(player.displayName);
   const cells = grids && player.win ? player.guesses.map((g) => g.emoji) : [];
   // A row with no grid still owes the column its full width, or its name would
   // start left of everyone else's.

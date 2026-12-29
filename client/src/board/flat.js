@@ -277,6 +277,8 @@ export function createFlatMap(canvas, countries) {
     // The flat map is the 2D view; there is nothing to switch to.
     setView() {},
     getView: () => "flat",
+    setGlobe: () => false,
+    isGlobe: () => false,
 
     onHover(handler) {
       hoverHandler = handler;
