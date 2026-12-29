@@ -98,6 +98,8 @@ export function createUi(handlers) {
     bottombar: $("bottombar"),
     status: $("status"),
     streak: $("streak"),
+    globeToggle: $("globe-toggle"),
+    globeToggleLabel: $("globe-toggle-label"),
     viewToggle: $("view-toggle"),
     langToggle: $("lang-toggle"),
     modeToggle: $("mode-toggle"),
@@ -290,6 +292,7 @@ export function createUi(handlers) {
   });
 
   elements.submit.addEventListener("click", submitTyped);
+  elements.globeToggle.addEventListener("click", () => handlers.onToggleGlobe());
   elements.viewToggle.addEventListener("click", () => handlers.onToggleView());
   elements.langToggle.addEventListener("click", () => handlers.onToggleLanguage());
   elements.modeToggle.addEventListener("click", () => handlers.onToggleMode());
@@ -305,7 +308,7 @@ export function createUi(handlers) {
 
   /*
    * A phone in portrait -- or the activity in picture-in-picture -- has no room
-   * for a status line, four toggles and a give-up button on one row, and the two
+   * for a status line, five toggles and a give-up button on one row, and the two
    * panels between them leave the map a strip down the middle. So on a narrow
    * frame all of it goes behind one button: the controls move into a dropdown,
    * and the panels become sheets that dropdown opens.
@@ -326,6 +329,7 @@ export function createUi(handlers) {
     elements.hardToggle,
     elements.devReset,
     elements.modeToggle,
+    elements.globeToggle,
     elements.viewToggle,
     elements.langToggle,
   ];
@@ -336,6 +340,7 @@ export function createUi(handlers) {
   const menuOrder = [
     elements.modeToggle,
     elements.hardToggle,
+    elements.globeToggle,
     elements.viewToggle,
     elements.langToggle,
     elements.devReset,
@@ -925,8 +930,21 @@ export function createUi(handlers) {
       elements.viewToggle.textContent = view === "flat" ? t("viewFlat") : t("viewTilted");
     },
 
-    /** Hide the view toggle when only one view exists. */
+    /**
+     * Set the globe switch. The view toggle goes with the map: 2D and 2.5D are
+     * two ways of looking at a flat board, and a globe has neither.
+     */
+    setGlobe(on) {
+      elements.globeToggleLabel.textContent = t("globe");
+      elements.globeToggle.classList.toggle("on", on);
+      elements.globeToggle.setAttribute("aria-pressed", String(on));
+      elements.viewToggle.hidden = on;
+      syncMenu();
+    },
+
+    /** Hide the map's toggles when only one way of drawing it exists. */
     hideViewToggle() {
+      elements.globeToggle.hidden = true;
       elements.viewToggle.hidden = true;
       syncMenu();
     },

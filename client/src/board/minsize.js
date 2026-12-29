@@ -13,6 +13,10 @@
  * uniform scale in degrees is a uniform scale on the board, and the flat map
  * fallback inherits the same countries without knowing any of this happened.
  *
+ * A globe undoes the projection, so there a degree of longitude shrinks with the
+ * latitude and the scale has to run on ground distance instead. `globe` asks for
+ * that: outlines are measured and scaled with their longitudes foreshortened.
+ *
  * Magnifying a country pushes it over its neighbours: an enlarged Vatican covers
  * a piece of Rome, and its boundary no longer coincides with the hole Italy was
  * digitised with, so the two are drawn as coastlines rather than as a shared
@@ -34,11 +38,12 @@ const MIN_RADIUS = 0.5;
  * Lift every country that draws smaller than the floor.
  *
  * @param {Array<{name: string, label: string, geometry: object}>} countries
+ * @param {{globe?: boolean}} options
  * @returns {Array<{name: string, label: string, geometry: object, magnified?: boolean}>}
  */
-export function enforceMinimumSize(countries) {
+export function enforceMinimumSize(countries, { globe = false } = {}) {
   return countries.map((country) => {
-    const geometry = magnify(country.geometry);
+    const geometry = magnify(country.geometry, globe);
     return geometry ? { ...country, geometry, magnified: true } : country;
   });
 }
@@ -55,7 +60,7 @@ export function enforceMinimumSize(countries) {
  * true size, where they are scenery rather than the only way to reach the
  * country.
  */
-function magnify(geometry) {
+function magnify(geometry, globe) {
   const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
 
   let largest = null;
@@ -67,9 +72,10 @@ function magnify(geometry) {
       largest = outer;
     }
   }
-  if (!largest || halfExtent(largest) >= MIN_RADIUS) return null;
+  if (!largest) return null;
+  if (halfExtent(foreshorten(largest, globe ? groundScale(largest) : 1)) >= MIN_RADIUS) return null;
 
-  const magnified = polygons.map(([outer]) => [marker(outer)]);
+  const magnified = polygons.map(([outer]) => [marker(outer, globe)]);
   return geometry.type === "Polygon"
     ? { type: "Polygon", coordinates: magnified[0] }
     : { type: "MultiPolygon", coordinates: magnified };
@@ -82,8 +88,9 @@ function magnify(geometry) {
  * Holes are dropped. A lagoon inside an atoll is not information at the size the
  * atoll is being drawn at, and a hole in a marker is a hole in its hit area.
  */
-function marker(outer) {
-  const area = Math.abs(shoelace(outer)) / 2;
+function marker(outer, globe) {
+  const ground = globe ? groundScale(outer) : 1;
+  const area = (Math.abs(shoelace(outer)) / 2) * ground;
   const factor = area > 0 ? MIN_RADIUS / Math.sqrt(area / Math.PI) : 0;
   if (!(factor > 1)) return outer;
 
@@ -116,6 +123,15 @@ function clampShift(shift, value, limit) {
   if (value > limit) return Math.min(shift, limit - value);
   if (value < -limit) return Math.max(shift, -limit - value);
   return shift;
+}
+
+/** How much of its equatorial length a degree of longitude keeps at a ring's latitude. */
+function groundScale(ring) {
+  return Math.cos((ring[0][1] * Math.PI) / 180);
+}
+
+function foreshorten(ring, scale) {
+  return scale === 1 ? ring : ring.map(([x, y]) => [x * scale, y]);
 }
 
 /** Twice the signed area of a ring. */

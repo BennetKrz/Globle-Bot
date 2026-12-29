@@ -21,7 +21,7 @@ const SEA_WIDTH = 2048;
 const SEA_HEIGHT = 1024;
 
 /** A canvas of uniform random grey: one octave of value noise. */
-function noiseTile(width, height) {
+function noiseTile(width, height, wrap) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -35,6 +35,15 @@ function noiseTile(width, height) {
     data[i + 2] = value;
     data[i + 3] = 255;
   }
+  // A globe's texture meets itself at the antimeridian, so the last column
+  // repeats the first and the noise runs through the join.
+  if (wrap) {
+    for (let row = 0; row < height; row++) {
+      const start = row * width * 4;
+      const end = start + (width - 1) * 4;
+      data[end] = data[end + 1] = data[end + 2] = data[start];
+    }
+  }
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
@@ -46,12 +55,12 @@ function noiseTile(width, height) {
  * mottling; an octave near the target's resolution reads as tooth. Soft light
  * keeps every octave centred on the base colour instead of greying it out.
  */
-function mottle(ctx, width, height, octaves) {
+function mottle(ctx, width, height, octaves, wrap) {
   ctx.save();
   ctx.globalCompositeOperation = "soft-light";
   for (const { cells, alpha } of octaves) {
     ctx.globalAlpha = alpha;
-    ctx.drawImage(noiseTile(cells[0], cells[1]), 0, 0, width, height);
+    ctx.drawImage(noiseTile(cells[0], cells[1], wrap), 0, 0, width, height);
   }
   ctx.restore();
 }
@@ -70,13 +79,15 @@ function toTexture(canvas) {
 }
 
 /** Meridians and parallels, with the equator picked out and the tropics dashed. */
-function graticule(ctx, line, toX, toY) {
+function graticule(ctx, line, toX, toY, globe) {
   ctx.save();
   ctx.strokeStyle = line;
 
   ctx.lineWidth = 1.4;
   ctx.beginPath();
-  for (let lon = -160; lon <= 160; lon += 20) {
+  // The antimeridian is the flat map's edge, and an ordinary meridian on a globe.
+  const last = globe ? 180 : 160;
+  for (let lon = -last; lon <= last; lon += 20) {
     ctx.moveTo(toX(lon), 0);
     ctx.lineTo(toX(lon), SEA_HEIGHT);
   }
@@ -142,6 +153,56 @@ function shoreBands(ctx, segments, bands, toPoint) {
   ctx.restore();
 }
 
+/** Rows of latitude the globe's shelf is stroked in, as a count over the texture. */
+const SHORE_ROWS = 60;
+
+/**
+ * The same shelf for a texture that will be wrapped onto a sphere.
+ *
+ * Wrapping pinches the texture's width toward the poles, and a shelf stroked
+ * evenly would come out as a sliver along Greenland's sides. So the coast is
+ * stroked row by row, each row stretched sideways by what the wrap is about to
+ * take back. It is also drawn once more past either side, so the shelf carries
+ * across the antimeridian.
+ */
+function wrappedShoreBands(ctx, segments, bands, toPoint) {
+  const rows = new Map();
+  for (let i = 0; i < segments.length; i += 4) {
+    const from = toPoint([segments[i], segments[i + 1]]);
+    const to = toPoint([segments[i + 2], segments[i + 3]]);
+    const row = Math.floor(((from[1] + to[1]) / 2 / SEA_HEIGHT) * SHORE_ROWS);
+    if (!rows.has(row)) {
+      const latitude = (0.5 - (row + 0.5) / SHORE_ROWS) * Math.PI;
+      rows.set(row, { stretch: 1 / Math.max(0.1, Math.cos(latitude)), path: new Path2D() });
+    }
+    const { stretch, path } = rows.get(row);
+    for (const shift of [-SEA_WIDTH, 0, SEA_WIDTH]) {
+      path.moveTo((from[0] + shift) / stretch, from[1]);
+      path.lineTo((to[0] + shift) / stretch, to[1]);
+    }
+  }
+
+  ctx.save();
+  ctx.lineCap = "round";
+  for (const { colour, width, blur } of bands) {
+    // One layer per band, blurred as a whole: blurring row by row would leave
+    // the rows' own ends showing.
+    const layer = canvasOf(SEA_WIDTH, SEA_HEIGHT);
+    const pen = layer.getContext("2d");
+    pen.lineCap = "round";
+    pen.strokeStyle = colour;
+    pen.lineWidth = width;
+    for (const { stretch, path } of rows.values()) {
+      pen.setTransform(stretch, 0, 0, 1, 0, 0);
+      pen.stroke(path);
+    }
+    ctx.filter = `blur(${blur}px)`;
+    // The copies either side give the blur something to read past the edges.
+    for (const shift of [-SEA_WIDTH, 0, SEA_WIDTH]) ctx.drawImage(layer, shift, 0);
+  }
+  ctx.restore();
+}
+
 /**
  * Dissolve the outer margin into the backdrop.
  *
@@ -177,12 +238,14 @@ function hexToRgba(hex, alpha) {
  *
  * @param {object} options
  * @param {number} options.margin  board units of water past the map on each side
+ * @param {boolean} [options.globe]  the texture is for a sphere: it has to meet
+ *   itself at the sides, and it has no edges to run deep or dissolve toward
  * @param {number[]} options.coast  coastline as `[x1, y1, x2, y2, …]` in board space
  * @param {{sea: string, mid: string, deep: string, shelf: string, shallow: string,
  *   foam: string, line: string, backdrop: string}} options.colours
  * @returns {CanvasTexture}
  */
-export function seaTexture({ margin, coast, colours }) {
+export function seaTexture({ margin, globe = false, coast, colours }) {
   const width = BOARD_WIDTH + margin * 2;
   const height = BOARD_HEIGHT + margin * 2;
   const toPoint = ([x, y]) => [
@@ -211,7 +274,7 @@ export function seaTexture({ margin, coast, colours }) {
   depth.addColorStop(0.6, colours.sea);
   depth.addColorStop(0.84, colours.mid);
   depth.addColorStop(1, colours.deep);
-  ctx.fillStyle = depth;
+  ctx.fillStyle = globe ? colours.sea : depth;
   ctx.fillRect(0, 0, SEA_WIDTH, SEA_HEIGHT);
 
   // Lighter than the mottling a realistic sea would take. The water carries a
@@ -221,10 +284,11 @@ export function seaTexture({ margin, coast, colours }) {
     { cells: [6, 3], alpha: 0.14 },
     { cells: [22, 11], alpha: 0.1 },
     { cells: [90, 45], alpha: 0.07 },
-  ]);
+  ], globe);
 
-  graticule(ctx, colours.line, toX, toY);
-  shoreBands(
+  graticule(ctx, colours.line, toX, toY, globe);
+  const drawShore = globe ? wrappedShoreBands : shoreBands;
+  drawShore(
     ctx,
     coast,
     [
@@ -234,12 +298,14 @@ export function seaTexture({ margin, coast, colours }) {
     ],
     toPoint
   );
-  dissolve(
-    ctx,
-    colours.backdrop,
-    (margin / width) * SEA_WIDTH * 1.15,
-    (margin / height) * SEA_HEIGHT * 1.15
-  );
+  if (!globe) {
+    dissolve(
+      ctx,
+      colours.backdrop,
+      (margin / width) * SEA_WIDTH * 1.15,
+      (margin / height) * SEA_HEIGHT * 1.15
+    );
+  }
 
   return toTexture(canvas);
 }

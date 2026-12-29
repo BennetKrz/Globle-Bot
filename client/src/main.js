@@ -195,13 +195,17 @@ async function toggleLanguage() {
   ]);
 
   const previousView = board.getView();
+  const wasGlobe = board.isGlobe();
   board.dispose();
   const created = createBoard(canvas, app, geometry.countries);
   board = created.board;
   wireBoard();
   board.setView(previousView);
   setCatalogue(catalogue.countries);
-  ui.setView(board.getView());
+  if (!created.degraded) {
+    ui.setView(board.getView());
+    ui.setGlobe(board.setGlobe(wasGlobe));
+  }
   apply(fresh);
 }
 
@@ -233,6 +237,14 @@ function toggleView() {
   ui.setView(board.getView());
 }
 
+/** Turn the map into a globe and back. The game on it carries over untouched. */
+function toggleGlobe() {
+  const wanted = !board.isGlobe();
+  const on = board.setGlobe(wanted);
+  if (wanted && !on) ui.message(t("globeFailed"));
+  ui.setGlobe(on);
+}
+
 async function start() {
   trackKeyboard();
 
@@ -240,6 +252,7 @@ async function start() {
     onGuess: guess,
     onGiveUp: giveUp,
     onToggleView: toggleView,
+    onToggleGlobe: toggleGlobe,
     onToggleLanguage: toggleLanguage,
     onToggleMode: toggleMode,
     onToggleHard: toggleHard,
@@ -271,6 +284,7 @@ async function start() {
     ui.message(t("noWebgl"), 5000);
   } else {
     ui.setView(board.getView());
+    ui.setGlobe(false);
   }
 
   apply(initial);

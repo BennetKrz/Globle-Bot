@@ -73,7 +73,7 @@ body {
    the keyboard is up, when keyboard.js pins it to the height the frame had before
    the keyboard opened. Frames that answer a keyboard by shrinking would otherwise
    resize the canvas and re-fit the camera out from under the player. */
-#board {
+.board {
   position: absolute;
   top: 0;
   left: 0;
@@ -641,6 +641,11 @@ body {
 /* The crimson end of the proximity ramp, so an armed hard mode reads as heat
    rather than as the red the app uses for failure. The colour sits on the
    switch instead of the whole pill, leaving the state legible without it. */
+/* The board's own water. */
+#globe-toggle.on .switch-track {
+  background: #159cab;
+}
+
 #hard-toggle.on .switch-track {
   background: #b81639;
   box-shadow: inset 0 0 0 1px rgba(184, 22, 57, 0.7);

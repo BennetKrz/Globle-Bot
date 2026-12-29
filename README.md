@@ -5,6 +5,7 @@ Play [**Globle**](https://globle-game.com/) inside Discord, on a fullscreen worl
 
 The map is a board: countries are extruded into low plates on a framed world map, seen from the
 shallow angle a war game is played at, and a flat 2D view is one button away.
+A switch turns the same board into a globe, where distances and areas look the way they are scored.
 Each guess is shaded by how close it is, on the same square-root distance scale the real game uses.
 Country names are available in English and German.
 
@@ -391,7 +392,7 @@ src/geometry.js      The country geometry the map is built from
 src/store.js         Games, practice games and per-player preferences
 client/src/main.js   Activity startup
 client/src/api.js    The API client and the stream reader
-client/src/board/    The 2.5D board, the flat map, and the GeoJSON-to-mesh pipeline
+client/src/board/    The 2.5D board, the globe, the flat map, and the GeoJSON-to-mesh pipeline
 client/src/ui.js     Guess entry, guess list, roster, toggles
 data/                Official country dataset, name aliases, German names
 deploy-commands.js   Registers `/globle` and the Entry Point

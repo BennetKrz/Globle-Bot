@@ -4,7 +4,8 @@
  * A world map whose countries are extruded into low plates standing in open
  * water, viewed from a shallow tilt. The same scene serves the flat 2D view: the
  * camera swings to straight overhead, rather than a second renderer existing to
- * draw the same thing.
+ * draw the same thing. It also serves the globe, which is the same geometry bent
+ * onto a sphere (see globe.js) under a camera that orbits instead of panning.
  *
  * Colour fidelity drives the material choices. In Globle the fill *is* the
  * score, so a cap must render as exactly the colour the proximity ramp produced.
@@ -25,11 +26,13 @@ import {
   PlaneGeometry,
   ReplaceStencilOp,
   Scene,
+  SphereGeometry,
   TOUCH,
   Vector3,
   WebGLRenderer,
 } from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -44,6 +47,17 @@ import {
   buildPicker,
   buildShadowGeometry,
 } from "./build.js";
+import {
+  GLOBE_PLATE_HEIGHT,
+  GLOBE_RADIUS,
+  GLOBE_RELIEF,
+  bendGeometry,
+  bendPoint,
+  deepenLimb,
+  splitBorder,
+  unbendPoint,
+  withoutSeam,
+} from "./globe.js";
 import { backdropTexture, seaTexture } from "./texture.js";
 
 /**
@@ -86,7 +100,8 @@ const SEA_MARGIN = 14;
 
 const OCEAN_Y = 0;
 const CAP_Y = OCEAN_Y + PLATE_HEIGHT;
-const LINE_Y = CAP_Y + 0.02; // sit just proud of the caps
+const LINE_LIFT = 0.02; // sit just proud of the caps
+const LINE_Y = CAP_Y + LINE_LIFT;
 
 /**
  * How far the plates' shadow falls, in board units, and how dark it lands.
@@ -150,6 +165,15 @@ const FIT_MARGIN = 1.02;
 
 const VIEW_TRANSITION_MS = 550;
 
+/** Breathing room around the globe, which would otherwise touch the HUD's rows. */
+const GLOBE_FIT_MARGIN = 1.12;
+
+/** What the globe opens on, as longitude and latitude in board units. */
+const GLOBE_OPENING = [10 / 1.8, 25 / 1.8];
+
+/** How close to its surface the globe's camera may come. The flat board's own limit. */
+const MIN_DISTANCE = 28;
+
 /**
  * What the board is allowed to cost.
  *
@@ -182,8 +206,9 @@ const ANTIALIAS = FULL_PIXEL_RATIO < 2;
  * @param {HTMLCanvasElement} canvas
  * @param {HTMLElement} labelHost  element the country labels are layered into
  * @param {Array<{name: string, label: string, geometry: object}>} countries
+ * @param {{globe?: boolean}} options  globe wraps the board onto a sphere
  */
-export function createScene(canvas, labelHost, countries) {
+export function createScene(canvas, labelHost, countries, { globe = false } = {}) {
   const renderer = new WebGLRenderer({
     canvas,
     antialias: ANTIALIAS,
@@ -265,10 +290,17 @@ export function createScene(canvas, labelHost, countries) {
   }
 
   // Also the shelf the water is drawn around, so it is built before the sea.
-  const borders = buildBorders(countries);
+  let borders = buildBorders(countries);
+  if (globe) {
+    borders = {
+      coast: splitBorder(withoutSeam(borders.coast)),
+      interior: splitBorder(withoutSeam(borders.interior)),
+    };
+  }
 
   const sea = seaTexture({
-    margin: SEA_MARGIN,
+    margin: globe ? 0 : SEA_MARGIN,
+    globe,
     coast: borders.coast.segments,
     colours: {
       sea: SEA,
@@ -285,11 +317,13 @@ export function createScene(canvas, labelHost, countries) {
   // the map, which is exactly the case mipmaps alone smear into nothing.
   sea.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const ocean = new Mesh(
-    new PlaneGeometry(BOARD_WIDTH + SEA_MARGIN * 2, BOARD_HEIGHT + SEA_MARGIN * 2),
+    globe
+      ? new SphereGeometry(GLOBE_RADIUS, 192, 96)
+      : new PlaneGeometry(BOARD_WIDTH + SEA_MARGIN * 2, BOARD_HEIGHT + SEA_MARGIN * 2),
     new MeshBasicMaterial({ map: sea })
   );
-  ocean.rotation.x = -Math.PI / 2;
-  ocean.position.y = OCEAN_Y;
+  if (globe) deepenLimb(ocean.material, new Color(SEA_DEEP));
+  else layFlat(ocean, OCEAN_Y);
   scene.add(ocean);
 
   // The plates' shadow, cast on the water. At this tilt the extrusion is nearly
@@ -301,7 +335,9 @@ export function createScene(canvas, labelHost, countries) {
   // first fragment to reach a pixel takes it and marks it, and the pieces behind
   // it are discarded rather than blended over the top.
   const shadow = new Mesh(
-    buildShadowGeometry(countries, SHADOW_DROP),
+    globe
+      ? bendGeometry(buildShadowGeometry(countries, SHADOW_DROP * GLOBE_RELIEF))
+      : buildShadowGeometry(countries, SHADOW_DROP),
     new MeshBasicMaterial({
       color: PLATE_SHADOW,
       side: DoubleSide,
@@ -314,19 +350,20 @@ export function createScene(canvas, labelHost, countries) {
       stencilZPass: ReplaceStencilOp,
     })
   );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = OCEAN_Y + 0.05;
+  if (globe) shadow.scale.setScalar(1 + 0.03 / GLOBE_RADIUS);
+  else layFlat(shadow, OCEAN_Y + 0.05);
   scene.add(shadow);
 
   // --- Countries ------------------------------------------------------------
 
   const built = buildCountryGeometries(countries);
-  const coast = createBorder(borders.coast, {
+  const place = globe ? placeOnGlobe : placeOnBoard;
+  const coast = createBorder(borders.coast, place, {
     ink: COAST_LIP,
     width: 2.1,
     opacity: 0.62,
   });
-  const interior = createBorder(borders.interior, {
+  const interior = createBorder(borders.interior, place, {
     ink: BORDER_INK,
     width: 1.1,
     opacity: 0.5,
@@ -358,9 +395,8 @@ export function createScene(canvas, labelHost, countries) {
     // ExtrudeGeometry emits a cap group and a wall group per shape, tagged
     // material index 0 and 1, so a country with 35 islands still needs only
     // these two materials and the caps stay separable from the walls.
-    const mesh = new Mesh(country.geometry, [cap, side]);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.y = OCEAN_Y;
+    const mesh = new Mesh(globe ? bendGeometry(country.geometry) : country.geometry, [cap, side]);
+    if (!globe) layFlat(mesh, OCEAN_Y);
     scene.add(mesh);
 
     byName.set(country.name, {
@@ -381,11 +417,11 @@ export function createScene(canvas, labelHost, countries) {
 
   // --- Camera and controls --------------------------------------------------
 
-  const controls = new MapControls(camera, canvas);
+  const controls = globe ? new OrbitControls(camera, canvas) : new MapControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.screenSpacePanning = false; // pan across the map, not across the screen
-  controls.minDistance = 28;
+  controls.minDistance = MIN_DISTANCE;
   controls.maxDistance = 900;
   controls.zoomSpeed = 0.9;
   controls.panSpeed = 0.8;
@@ -398,6 +434,46 @@ export function createScene(canvas, labelHost, countries) {
   controls.enableRotate = false;
   controls.mouseButtons.RIGHT = null;
   controls.touches.TWO = TOUCH.DOLLY_PAN;
+
+  if (globe) {
+    // The opposite bargain: the globe stays put and is turned under the camera,
+    // so rotating is the one gesture and panning, which would only push it out
+    // of the frame, is off. North stays up, because the orbit has no roll.
+    controls.enableRotate = true;
+    controls.enablePan = false;
+    controls.minDistance = GLOBE_RADIUS + MIN_DISTANCE;
+    camera.position.set(...bendPoint(...GLOBE_OPENING));
+  }
+
+  /**
+   * Turn the globe at the speed of the finger. The controls turn it by a fixed
+   * angle per pixel, which at close range throws whole continents past; scaled to
+   * how much ground a pixel covers, the point that was grabbed stays grabbed.
+   */
+  function matchDragSpeed() {
+    const ground = camera.position.length() - GLOBE_RADIUS;
+    const visible = 2 * Math.tan((FIELD_OF_VIEW / 2) * (Math.PI / 180)) * ground;
+    controls.rotateSpeed = visible / (2 * Math.PI * GLOBE_RADIUS);
+  }
+
+  /** How far back the whole globe fits, against the frame's tighter side. */
+  function globeFitRadius() {
+    const halfV = (FIELD_OF_VIEW / 2) * (Math.PI / 180);
+    const halfH = Math.atan(Math.tan(halfV) * camera.aspect);
+    return ((GLOBE_RADIUS + GLOBE_PLATE_HEIGHT) / Math.sin(Math.min(halfV, halfH))) * GLOBE_FIT_MARGIN;
+  }
+
+  /**
+   * Take the labels round the back off the picture. They are HTML over the
+   * canvas, so the globe in front of them does not cover them by itself.
+   */
+  function hideFarLabels() {
+    const horizon = GLOBE_RADIUS / camera.position.length();
+    const facing = new Vector3().copy(camera.position).normalize();
+    for (const { marker } of byName.values()) {
+      if (marker) marker.visible = marker.position.dot(facing) / marker.position.length() > horizon;
+    }
+  }
 
   let view = "tilted";
   let transition = null;
@@ -509,7 +585,9 @@ export function createScene(canvas, labelHost, countries) {
    */
   function applyLift(entry) {
     const height = smooth(entry.lift) * HOVER_LIFT;
-    entry.mesh.position.y = OCEAN_Y + height;
+    // On the globe up is outward, so a plate rises by growing about the centre.
+    if (globe) entry.mesh.scale.setScalar(1 + (height * GLOBE_RELIEF) / GLOBE_RADIUS);
+    else entry.mesh.position.y = OCEAN_Y + height;
     coast.lift(entry.coast, height);
     interior.lift(entry.interior, height);
   }
@@ -580,6 +658,9 @@ export function createScene(canvas, labelHost, countries) {
     // Unprojecting to the far plane and subtracting the eye gives the direction
     // the cursor points into the world.
     aim.set(x, y, 1).unproject(camera).sub(camera.position);
+    if (globe) {
+      return onSphere(GLOBE_PLATE_HEIGHT) ?? onSphere(0) ?? onSphere(GLOBE_PLATE_HEIGHT, PICK_SLOP);
+    }
     if (aim.y > -1e-6) return null; // level with the board or aimed above it
 
     return onPlane(CAP_Y) ?? onPlane(OCEAN_Y) ?? onPlane(CAP_Y, PICK_SLOP);
@@ -602,6 +683,22 @@ export function createScene(canvas, labelHost, countries) {
       -(camera.position.z + aim.z * distance),
       slop * unitsPerPixel(distance)
     );
+  }
+
+  /**
+   * The same for the globe: where the aim first meets the sphere at a height,
+   * read back into board coordinates and looked up in the same outlines. A unit
+   * of arc is a unit of board, so the slop carries over as it is.
+   */
+  function onSphere(height, slop = 0) {
+    const radius = GLOBE_RADIUS + height;
+    const a = aim.lengthSq();
+    const b = aim.dot(camera.position);
+    const inside = b * b - a * (camera.position.lengthSq() - radius * radius);
+    if (inside < 0) return null; // past the limb
+    const distance = (-b - Math.sqrt(inside)) / a;
+    const [bx, by] = unbendPoint(new Vector3().copy(camera.position).addScaledVector(aim, distance));
+    return pickAt(bx, by, slop * unitsPerPixel(distance));
   }
 
   /**
@@ -695,7 +792,8 @@ export function createScene(canvas, labelHost, countries) {
       // Before the update, not after: the update derives this frame's angles
       // from where the camera and target were left, so the correction has to be
       // in place by the time it looks.
-      holdCamera();
+      if (globe) matchDragSpeed();
+      else holdCamera();
       // True for as long as the damping still has somewhere to carry the camera,
       // which is what keeps the loop alive after the player lets go.
       if (controls.update()) {
@@ -721,6 +819,7 @@ export function createScene(canvas, labelHost, countries) {
     }
 
     if (dirty) {
+      if (globe) hideFarLabels();
       renderer.render(scene, camera);
       labelRenderer.render(scene, camera);
       dirty = false;
@@ -759,7 +858,16 @@ export function createScene(canvas, labelHost, countries) {
     camera.updateProjectionMatrix();
     coast.material.resolution.set(width, height);
     interior.material.resolution.set(width, height);
-    if (!transition) applyView(VIEWS[view], { instant: true });
+    if (globe) {
+      // The side facing the player is theirs and stays; only the distance refits.
+      // A narrow frame has to stand further back than the flat board ever does.
+      const radius = globeFitRadius();
+      controls.maxDistance = radius * 1.5;
+      camera.position.setLength(radius);
+      controls.update();
+    } else if (!transition) {
+      applyView(VIEWS[view], { instant: true });
+    }
     repaint();
   }
   resize();
@@ -768,6 +876,21 @@ export function createScene(canvas, labelHost, countries) {
 
   return {
     resize,
+
+    /** Put the board on screen or take it off. Off, it keeps its state and draws nothing. */
+    setShown(shown) {
+      canvas.hidden = !shown;
+      labelRenderer.domElement.hidden = !shown;
+      running = shown;
+      if (shown) {
+        resize();
+        repaint();
+      } else if (frame !== null) {
+        cancelAnimationFrame(frame);
+        frame = null;
+        lastTick = 0;
+      }
+    },
 
     /**
      * Repaint the board.
@@ -785,7 +908,7 @@ export function createScene(canvas, labelHost, countries) {
 
         const wants = labelled.has(name);
         if (wants && !entry.marker) {
-          entry.marker = makeLabel(entry.label, entry.centre);
+          entry.marker = makeLabel(entry.label, entry.centre, globe);
           entry.mesh.add(entry.marker);
         } else if (!wants && entry.marker) {
           entry.mesh.remove(entry.marker);
@@ -808,7 +931,7 @@ export function createScene(canvas, labelHost, countries) {
      * the other view the way it opens on its own.
      */
     setView(next) {
-      if (next === view || !VIEWS[next]) return;
+      if (globe || next === view || !VIEWS[next]) return;
       const zoom = camera.position.distanceTo(controls.target) / frameRadius(VIEWS[view]);
       view = next;
       applyView(VIEWS[next], { zoom });
@@ -834,6 +957,9 @@ export function createScene(canvas, labelHost, countries) {
       if (frame !== null) cancelAnimationFrame(frame);
       controls.dispose();
       renderer.dispose();
+      // The globe's canvas is thrown away with it, and browsers cap how many
+      // contexts a page may hold. The map's canvas is used again.
+      if (globe) renderer.forceContextLoss();
       labelRenderer.domElement.remove();
       for (const entry of byName.values()) {
         entry.mesh.geometry.dispose();
@@ -862,9 +988,11 @@ export function createScene(canvas, labelHost, countries) {
  * a rebuilt geometry.
  *
  * @param {{segments: number[]}} border
+ * @param {(out: Float32Array, at: number, x: number, y: number, height: number) => void} place
+ *   writes a board coordinate, raised by a hover's height, into the buffer
  * @param {{ink: string, width: number, opacity: number}} style
  */
-function createBorder(border, style) {
+function createBorder(border, place, style) {
   const count = border.segments.length / 4;
   const positions = new Float32Array(count * 6);
   const colours = new Float32Array(count * 6);
@@ -876,12 +1004,8 @@ function createBorder(border, style) {
   for (let i = 0; i < count; i++) {
     const source = i * 4;
     const target = i * 6;
-    positions[target] = border.segments[source];
-    positions[target + 1] = LINE_Y;
-    positions[target + 2] = -border.segments[source + 1];
-    positions[target + 3] = border.segments[source + 2];
-    positions[target + 4] = LINE_Y;
-    positions[target + 5] = -border.segments[source + 3];
+    place(positions, target, border.segments[source], border.segments[source + 1], 0);
+    place(positions, target + 3, border.segments[source + 2], border.segments[source + 3], 0);
     for (let channel = 0; channel < 3; channel++) {
       colours[target + channel] = ink[channel];
       colours[target + 3 + channel] = ink[channel];
@@ -928,8 +1052,9 @@ function createBorder(border, style) {
       const progress = height / HOVER_LIFT;
       for (const index of indices) {
         const at = index * 6;
-        positions[at + 1] = LINE_Y + height;
-        positions[at + 4] = LINE_Y + height;
+        const source = index * 4;
+        place(positions, at, border.segments[source], border.segments[source + 1], height);
+        place(positions, at + 3, border.segments[source + 2], border.segments[source + 3], height);
         for (let channel = 0; channel < 3; channel++) {
           const value = ink[channel] + (lit[channel] - ink[channel]) * progress;
           colours[at + channel] = value;
@@ -954,15 +1079,37 @@ function createBorder(border, style) {
   };
 }
 
+/** Lay a mesh built in the y-up shape plane flat on the table, at a height. */
+function layFlat(mesh, height) {
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = height;
+}
+
+/** A border vertex on the flat board, whose second axis is the negated world z. */
+function placeOnBoard(out, at, x, y, height) {
+  out[at] = x;
+  out[at + 1] = LINE_Y + height;
+  out[at + 2] = -y;
+}
+
+/** The same vertex on the globe. */
+function placeOnGlobe(out, at, x, y, height) {
+  const point = bendPoint(x, y, GLOBE_PLATE_HEIGHT + LINE_LIFT + height * GLOBE_RELIEF);
+  out[at] = point[0];
+  out[at + 1] = point[1];
+  out[at + 2] = point[2];
+}
+
 /** A country name pinned to the map, drawn as HTML over the canvas. */
-function makeLabel(text, [x, y]) {
+function makeLabel(text, [x, y], globe) {
   const element = document.createElement("div");
   element.className = "map-label";
   element.textContent = text;
   const label = new CSS2DObject(element);
   // The label is a child of the flattened mesh, so its frame is still the
   // shape's: x and y are board coordinates, z is height above the ocean.
-  label.position.set(x, y, PLATE_HEIGHT + 0.4);
+  if (globe) label.position.set(...bendPoint(x, y, GLOBE_PLATE_HEIGHT + 0.2));
+  else label.position.set(x, y, PLATE_HEIGHT + 0.4);
   return label;
 }
 
