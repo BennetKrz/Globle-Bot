@@ -156,21 +156,19 @@ produce, is written out by name instead: Discord rejects a whole message over on
 `allowed_mentions`.
 
 An announcement describes one player's run and nothing else. The rest of the day, who else played
-and where the streak stands, belongs to the summary. It carries the emoji grid, the guess count and
-the mode, never the country or the map, so it is safe to post where others have not played yet.
+and where the streak stands, belongs to the summary. It carries the emoji grid and the guess
+count, never the country or the map, so it is safe to post where others have not played yet.
 
 The message is text only, with no attachment, so it reads the same on a phone, in a client with
 images turned off and through a screen reader.
 
-A hard game is badged in the message, because a guess count only compares against the rules that
-produced it. Now that every daily is hard, the badge reads on every finish; the roster's own 🕶 marks
-do the same. It is the announcement saying which rules the count was scored under rather than
-distinguishing this run from another.
+Neither this message nor the summary mentions hard mode. Every daily is hard, so it would read the same on every
+finish and say nothing about this one.
 
 ### The day's summary
 
 Once the date rolls over, each channel that played gets one closing message: the answer, the day's
-finishers in order with their grids and modes, who gave up, who never finished, and where the group
+finishers in order with their grids, who gave up, who never finished, and where the group
 streak stands.
 It is the only message that names the country, and it can, because the game it belongs to is over.
 
