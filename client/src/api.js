@@ -82,6 +82,7 @@ export const submitGuess = (country, mode) =>
 export const giveUp = (mode) => request("/giveup", { method: "POST", body: { mode } });
 export const newPractice = () => request("/practice/new", { method: "POST" });
 export const setLanguage = (language) => request("/language", { method: "POST", body: { language } });
+export const setDisplay = (display) => request("/display", { method: "POST", body: display });
 export const setHard = (hard, mode) => request("/hard", { method: "POST", body: { hard, mode } });
 
 /**

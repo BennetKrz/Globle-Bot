@@ -85,7 +85,7 @@ function withGlobe(map, canvas, labelHost, countries) {
       globe?.paint(...args);
     },
 
-    setView: (view) => map.setView(view),
+    setView: (view, options) => map.setView(view, options),
     getView: () => map.getView(),
 
     /** Show the globe or the map. Returns whether the globe is what is on screen. */

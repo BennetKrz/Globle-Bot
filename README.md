@@ -6,6 +6,7 @@ Play [**Globle**](https://globle-game.com/) inside Discord, on a fullscreen worl
 The map is a board: countries are extruded into low plates on a framed world map, seen from the
 shallow angle a war game is played at, and a flat 2D view is one button away.
 A switch turns the same board into a globe, where distances and areas look the way they are scored.
+The choice of globe, 2.5D or 2D is remembered per player.
 Each guess is shaded by how close it is, on the same square-root distance scale the real game uses.
 Country names are available in English and German.
 

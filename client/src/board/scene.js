@@ -929,12 +929,14 @@ export function createScene(canvas, labelHost, countries, { globe = false } = {}
      * as the same one. A board nobody has zoomed is at a multiple of 1, which is
      * each view's own opening shot, so switching an untouched board still opens
      * the other view the way it opens on its own.
+     *
+     * `instant` skips the swing, for a view that is restored rather than chosen.
      */
-    setView(next) {
+    setView(next, { instant = false } = {}) {
       if (globe || next === view || !VIEWS[next]) return;
       const zoom = camera.position.distanceTo(controls.target) / frameRadius(VIEWS[view]);
       view = next;
-      applyView(VIEWS[next], { zoom });
+      applyView(VIEWS[next], { zoom, instant });
     },
 
     getView: () => view,

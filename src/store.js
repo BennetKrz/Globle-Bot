@@ -23,6 +23,7 @@
  *     "<userId>": {
  *       language: "en" | "de",
  *       hard: bool,
+ *       display: { globe: bool, view: "tilted" | "flat" },
  *       practice: { answerIndex, guesses, finished, win, guessCount, hard }
  *     }
  *   }
@@ -376,6 +377,23 @@ function setHardDefault(userId, hard) {
   save();
 }
 
+/** The ways the flat map can be looked at. The globe has only the one. */
+const VIEWS = ["tilted", "flat"];
+
+/**
+ * How a user likes the world drawn. The view belongs to the flat map and is kept
+ * while the globe is up, so turning the globe off returns to the map they left.
+ */
+function getDisplay(userId) {
+  const { globe = false, view = VIEWS[0] } = state.users[userId]?.display || {};
+  return { globe, view };
+}
+
+function setDisplay(userId, { globe, view }) {
+  getUser(userId).display = { globe, view };
+  save();
+}
+
 /** The user's practice game, or null when they have not started one. */
 function getPractice(userId) {
   return state.users[userId]?.practice || null;
@@ -410,6 +428,9 @@ module.exports = {
   setLanguage,
   getHardDefault,
   setHardDefault,
+  VIEWS,
+  getDisplay,
+  setDisplay,
   getPractice,
   setPractice,
   touch,
